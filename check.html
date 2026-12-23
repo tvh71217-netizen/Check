@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check</title>
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#13261f;--mut:#5d6f68;--line:#cbd8d3;--acc:#0b6b57;--on:#fff;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a17;--card:#182621;--ink:#e7f1ed;--mut:#9bb0a8;--line:#31453e;--acc:#4fcfae;--on:#06251d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px}
+h1{margin:8px 0;font-size:28px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+label{display:block;color:var(--mut);font-size:14px;margin-top:8px}
+input,select,button{font:inherit;width:100%;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:var(--on);border:0;font-weight:600;margin-top:12px}
+nav{display:flex;gap:6px}
+nav button{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:9px 2px}
+nav button.on{background:var(--acc);color:var(--on)}
+.code{font:700 34px ui-monospace,monospace;text-align:center;letter-spacing:2px;border:2px dashed var(--acc);border-radius:10px;padding:12px;margin-top:12px;word-break:break-all}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 0}
+.row button{width:auto;margin:0;padding:6px 10px}
+[hidden]{display:none!important}
+#msg{position:fixed;left:16px;right:16px;bottom:16px;background:var(--ink);color:var(--bg);padding:12px;border-radius:8px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>Check</h1>
+<div id="login" class="box" hidden>
+  <label>Tài khoản<input id="user" autocomplete="username" autocapitalize="none"></label>
+  <label>Mật khẩu<input id="pass" type="password" autocomplete="current-password"></label>
+  <button id="bLogin">Đăng nhập</button>
+</div>
+
+<div id="app" hidden>
+  <div id="who"></div>
+  <nav>
+    <button data-t="make">Tạo mã</button>
+    <button data-t="find">Tra cứu</button>
+    <button data-t="admin" id="navAdmin">Quản trị</button>
+    <button data-t="me">Tài khoản</button>
+  </nav>
+
+  <section id="make" class="box">
+    <label>Nhân viên<select id="emp"></select></label>
+    <label>Ngày<input id="date" type="date"></label>
+    <div class="code" id="preview">—</div>
+    <button id="bSave">Tạo mã</button>
+  </section>
+
+  <section id="find" class="box" hidden>
+    <label>Nhập mã<input id="q" placeholder="ví dụ: hlh1226" autocapitalize="none"></label>
+    <button id="bFind">Tra cứu</button>
+    <div id="result"></div>
+  </section>
+
+  <section id="admin" hidden>
+    <div class="box">
+      <b>Tạo tài khoản nhân viên</b>
+      <label>Họ tên<input id="nName"></label>
+      <label>Chữ đại diện (1 chữ cái, ví dụ H)<input id="nLetter" maxlength="1"></label>
+      <label>Tài khoản (viết liền, không dấu)<input id="nUser" autocapitalize="none"></label>
+      <label>Mật khẩu (từ 6 ký tự)<input id="nPass"></label>
+      <button id="bNew">Tạo tài khoản</button>
+      <div id="users"></div>
+    </div>
+  </section>
+
+  <section id="me" class="box" hidden>
+    <label>Mật khẩu mới<input id="myPass" type="password" autocomplete="new-password"></label>
+    <button id="bPass">Đổi mật khẩu</button>
+    <button id="bOut">Đăng xuất</button>
+  </section>
+</div>
+<div id="msg" hidden></div>
+</main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut,updatePassword} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,getDocs,collection,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+// ===== DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY =====
+const config = {
+  apiKey: "AIzaSyDTgk3NHK331xfUMBKpzYjMEcdx_jQMg4I",
+  authDomain: "check-8991c.firebaseapp.com",
+  projectId: "check-8991c",
+  appId: "1:782032654174:web:d013adbf96b8eafdb709cf"
+};
+// =================================================
+
+const $ = id => document.getElementById(id);
+let timer;
+function say(t){ $("msg").textContent=t; $("msg").hidden=false; clearTimeout(timer); timer=setTimeout(()=>$("msg").hidden=true,3500); }
+if(config.apiKey==="DAN_VAO_DAY"){ say("Chưa dán cấu hình Firebase vào file."); throw new Error("no config"); }
+
+const app=initializeApp(config), auth=getAuth(app), db=getFirestore(app);
+// App phụ: admin tạo tài khoản mà không bị đăng xuất
+const auth2=getAuth(initializeApp(config,"creator"));
+const email = u => u.trim().toLowerCase()+"@check.app";
+const norm = s => s.toUpperCase().replace(/[^A-Z]/g,c=>/\d/.test(c)?c:"");
+const AB="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+let me, users=[];
+
+function row(box,text,label,fn){
+  const r=document.createElement("div"); r.className="row";
+  const s=document.createElement("span"); s.textContent=text; r.append(s);
+  if(label){ const b=document.createElement("button"); b.textContent=label; b.onclick=()=>run(fn); r.append(b); }
+  box.append(r);
+}
+async function run(fn){
+  try{ await fn(); }
+  catch(e){
+    const m={"auth/invalid-credential":"Sai tài khoản hoặc mật khẩu.","auth/email-already-in-use":"Tên tài khoản đã có.","auth/weak-password":"Mật khẩu cần từ 6 ký tự.","auth/requires-recent-login":"Đăng xuất, đăng nhập lại rồi đổi mật khẩu.","permission-denied":"Bạn không có quyền làm việc này."};
+    say(m[e.code]||e.message);
+  }
+}
+function tab(t){
+  document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==t);
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
+
+onAuthStateChanged(auth, u=>run(async()=>{
+  $("app").hidden=true; $("login").hidden=!!u;
+  if(!u) return;
+  const snap=await getDoc(doc(db,"users",u.uid));
+  if(!snap.exists()||!snap.data().active){ await signOut(auth); return say("Tài khoản chưa được cấp quyền hoặc đã bị khóa."); }
+  me={id:u.uid,...snap.data()};
+  $("who").textContent="Xin chào, "+me.name;
+  $("navAdmin").hidden=me.role!=="admin";
+  $("result").replaceChildren();
+  await loadUsers(); tab("make"); $("app").hidden=false;
+}));
+
+async function loadUsers(){
+  users = me.role==="admin" ? (await getDocs(collection(db,"users"))).docs.map(d=>({id:d.id,...d.data()})) : [me];
+  $("emp").replaceChildren(...users.filter(u=>u.active).map(u=>new Option(u.name+" ("+u.letter+")",u.id)));
+  $("emp").value=me.id;
+  $("users").replaceChildren();
+  users.filter(u=>u.role!=="admin").forEach(u=>row($("users"),`${u.name} (${u.letter}) · ${u.username}${u.active?"":" · đã khóa"}`,u.active?"Khóa":"Mở",async()=>{
+    await updateDoc(doc(db,"users",u.id),{active:!u.active}); await loadUsers();
+  }));
+}
+
+function clear(){ $("preview").textContent="—"; }
+$("emp").onchange=$("date").onchange=clear;
+// 2 chữ cái bốc ngẫu nhiên cho mỗi mã
+const rand=()=>AB[crypto.getRandomValues(new Uint32Array(1))[0]%26];
+const now=new Date();
+$("date").value=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+$("bSave").onclick=()=>run(async()=>{
+  const u=users.find(x=>x.id===$("emp").value), v=$("date").value;
+  if(!u||!v) return say("Chọn nhân viên và ngày.");
+  const [y,m,d]=v.split("-"), date=`${d}/${m}/${y}`;
+  $("bSave").disabled=true; clear();
+  try{
+    for(let i=0;i<50;i++){
+      const code=`${u.letter}${rand()}${rand()}.${m}.${y.slice(2)}`, ref=doc(db,"codes",norm(code));
+      const ok=await runTransaction(db,async t=>{
+        if((await t.get(ref)).exists()) return false;   // trùng thì bốc lại
+        t.set(ref,{code,date,uid:u.id,name:u.name,letter:u.letter,by:me.name,at:serverTimestamp()});
+        return true;
+      });
+      if(ok){ $("preview").textContent=code; return say("Đã lưu mã "+code); }
+    }
+    say("Không tìm được mã trống, thử lại.");
+  } finally { $("bSave").disabled=false; }
+});
+
+$("bFind").onclick=()=>run(async()=>{
+  const k=norm($("q").value), box=$("result"); box.replaceChildren();
+  if(!k) return say("Nhập mã cần tra.");
+  const s=await getDoc(doc(db,"codes",k));
+  if(!s.exists()) return row(box,"Không tìm thấy. Kiểm tra lại 2 chữ cái, tháng và năm.");
+  const c=s.data();
+  const big=document.createElement("div"); big.className="code"; big.textContent=c.date; box.append(big);
+  row(box,"Nhân viên: "+c.name); row(box,"Mã: "+c.code); row(box,"Người tạo: "+c.by);
+  if(me.role==="admin") row(box,"Mã nhập sai?","Xóa mã",async()=>{ await deleteDoc(doc(db,"codes",k)); box.replaceChildren(); say("Đã xóa mã."); });
+});
+$("q").onkeydown=e=>{ if(e.key==="Enter") $("bFind").click(); };
+
+$("bNew").onclick=()=>run(async()=>{
+  const name=$("nName").value.trim(), letter=$("nLetter").value.toUpperCase(), username=$("nUser").value.trim().toLowerCase();
+  if(!name||!/^[A-Z]$/.test(letter)||!/^[a-z0-9._]+$/.test(username)) return say("Kiểm tra lại họ tên, chữ đại diện, tài khoản.");
+  if(users.some(u=>u.letter===letter)) return say("Chữ "+letter+" đã có người dùng.");
+  const r=await createUserWithEmailAndPassword(auth2,email(username),$("nPass").value);
+  await setDoc(doc(db,"users",r.user.uid),{name,letter,username,role:"staff",active:true});
+  await signOut(auth2);
+  ["nName","nLetter","nUser","nPass"].forEach(i=>$(i).value="");
+  await loadUsers(); say("Đã tạo tài khoản "+username);
+});
+
+$("bLogin").onclick=()=>run(()=>signInWithEmailAndPassword(auth,email($("user").value),$("pass").value));
+$("pass").onkeydown=e=>{ if(e.key==="Enter") $("bLogin").click(); };
+$("bOut").onclick=()=>run(async()=>{ await signOut(auth); $("pass").value=""; });
+$("bPass").onclick=()=>run(async()=>{ await updatePassword(auth.currentUser,$("myPass").value); $("myPass").value=""; say("Đã đổi mật khẩu."); });
+</script>
+</body>
+</html>
