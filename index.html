@@ -127,7 +127,18 @@ onAuthStateChanged(auth, u=>run(async()=>{
   $("app").hidden=true; $("login").hidden=!!u;
   if(!u) return;
   const snap=await getDoc(doc(db,"users",u.uid));
-  if(!snap.exists()||!snap.data().active){ await signOut(auth); return say("Tài khoản chưa được cấp quyền hoặc đã bị khóa."); }
+  if(!snap.exists()||!snap.data().active){
+    const why=snap.exists()?"Có hồ sơ nhưng active chưa phải true (boolean).":"Chưa có hồ sơ trong users với Document ID bên dưới.";
+    let box=$("uidBox");
+    if(!box){ box=document.createElement("div"); box.id="uidBox"; box.className="box"; $("login").after(box); }
+    box.replaceChildren();
+    const id=document.createElement("input"); id.readOnly=true; id.value=u.uid;
+    const b=document.createElement("button"); b.textContent="Sao chép UID";
+    b.onclick=()=>run(async()=>{ await navigator.clipboard.writeText(u.uid); say("Đã sao chép UID."); });
+    box.append(why,id,b);
+    await signOut(auth); return;
+  }
+  $("uidBox")?.remove();
   me={id:u.uid,...snap.data()};
   $("who").textContent="Xin chào, "+me.name;
   $("navAdmin").hidden=me.role!=="admin";
