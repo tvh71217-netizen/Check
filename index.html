@@ -23,11 +23,19 @@ nav button.on{background:var(--acc);color:var(--on)}
 .row button{width:auto;margin:0;padding:6px 10px}
 [hidden]{display:none!important}
 #msg{position:fixed;left:16px;right:16px;bottom:16px;background:var(--ink);color:var(--bg);padding:12px;border-radius:8px;text-align:center}
+header{display:flex;justify-content:space-between;align-items:center}
+header button{width:48px;margin:0;font-size:22px;padding:6px}
+#menu{position:fixed;inset:0;background:#0008;display:flex;justify-content:flex-end}
+.panel{width:min(340px,88%);background:var(--bg);padding:16px;overflow-y:auto}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}
+summary{font-weight:600}
+#today{margin-top:8px;color:var(--mut)}
+#msg{z-index:2}
 </style>
 </head>
 <body>
 <main>
-<h1>Check</h1>
+<header><h1>Check</h1><button id="bMenu" aria-label="Menu" hidden>☰</button></header>
 <div id="login" class="box" hidden>
   <label>Tài khoản<input id="user" autocomplete="username" autocapitalize="none"></label>
   <label>Mật khẩu<input id="pass" type="password" autocomplete="current-password"></label>
@@ -39,13 +47,11 @@ nav button.on{background:var(--acc);color:var(--on)}
   <nav>
     <button data-t="make">Tạo mã</button>
     <button data-t="find">Tra cứu</button>
-    <button data-t="admin" id="navAdmin">Quản trị</button>
-    <button data-t="me">Tài khoản</button>
   </nav>
 
   <section id="make" class="box">
-    <label>Nhân viên<select id="emp"></select></label>
-    <label>Ngày<input id="date" type="date"></label>
+    <label id="empBox">Nhân viên<select id="emp"></select></label>
+    <div id="today"></div>
     <div class="code" id="preview">—</div>
     <button id="bSave">Tạo mã</button>
   </section>
@@ -55,24 +61,35 @@ nav button.on{background:var(--acc);color:var(--on)}
     <button id="bFind">Tra cứu</button>
     <div id="result"></div>
   </section>
+</div>
 
-  <section id="admin" hidden>
-    <div class="box">
-      <b>Tạo tài khoản nhân viên</b>
-      <label>Họ tên<input id="nName"></label>
-      <label>Chữ đại diện (1 chữ cái, ví dụ H)<input id="nLetter" maxlength="1"></label>
-      <label>Tài khoản (viết liền, không dấu)<input id="nUser" autocapitalize="none"></label>
-      <label>Mật khẩu (từ 6 ký tự)<input id="nPass"></label>
-      <button id="bNew">Tạo tài khoản</button>
-      <div id="users"></div>
+<div id="menu" hidden>
+  <div class="panel">
+    <button id="bClose">Đóng</button>
+      <details><summary>Thời gian</summary>
+        <label>Ngày tạo mã (để trống = hôm nay)<input id="date" type="date"></label>
+        <button id="bNow">Dùng ngày hôm nay</button>
+      </details>
+    <div id="adminMenu">
+      <details><summary>Đổi mã quản trị</summary>
+        <label>Chữ đại diện mới (1 chữ cái)<input id="aLetter" maxlength="1"></label>
+        <button id="bLetter">Lưu chữ mới</button>
+      </details>
+      <details><summary>Tài khoản nhân viên</summary>
+        <label>Họ tên<input id="nName"></label>
+        <label>Chữ đại diện (1 chữ cái)<input id="nLetter" maxlength="1"></label>
+        <label>Tài khoản (viết liền, không dấu)<input id="nUser" autocapitalize="none"></label>
+        <label>Mật khẩu (từ 6 ký tự)<input id="nPass"></label>
+        <button id="bNew">Tạo tài khoản</button>
+        <div id="users"></div>
+      </details>
     </div>
-  </section>
-
-  <section id="me" class="box" hidden>
-    <label>Mật khẩu mới<input id="myPass" type="password" autocomplete="new-password"></label>
-    <button id="bPass">Đổi mật khẩu</button>
+    <details><summary>Đổi mật khẩu</summary>
+      <label>Mật khẩu mới<input id="myPass" type="password" autocomplete="new-password"></label>
+      <button id="bPass">Lưu mật khẩu</button>
+    </details>
     <button id="bOut">Đăng xuất</button>
-  </section>
+  </div>
 </div>
 <div id="msg" hidden></div>
 </main>
@@ -124,7 +141,7 @@ function tab(t){
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 
 onAuthStateChanged(auth, u=>run(async()=>{
-  $("app").hidden=true; $("login").hidden=!!u;
+  $("app").hidden=true; $("bMenu").hidden=true; $("menu").hidden=true; $("date").value=""; $("login").hidden=!!u;
   if(!u) return;
   const snap=await getDoc(doc(db,"users",u.uid));
   if(!snap.exists()||!snap.data().active){
@@ -141,9 +158,9 @@ onAuthStateChanged(auth, u=>run(async()=>{
   $("uidBox")?.remove();
   me={id:u.uid,...snap.data()};
   $("who").textContent="Xin chào, "+me.name;
-  $("navAdmin").hidden=me.role!=="admin";
+  $("adminMenu").hidden=$("empBox").hidden=me.role!=="admin";
   $("result").replaceChildren();
-  await loadUsers(); tab("make"); $("app").hidden=false;
+  await loadUsers(); clear(); showDay(); tab("make"); $("app").hidden=false; $("bMenu").hidden=false;
 }));
 
 async function loadUsers(){
@@ -157,15 +174,30 @@ async function loadUsers(){
 }
 
 function clear(){ $("preview").textContent="—"; }
-$("emp").onchange=$("date").onchange=clear;
+// Ngày theo giờ thực; chỉ admin được chọn ngày khác trong menu
+const today=()=>{ const n=new Date(); return new Date(n-n.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const pickDay=()=>$("date").value||today();
+function showDay(){ const [y,m,d]=pickDay().split("-"); $("today").textContent=`Ngày: ${d}/${m}/${y}`+(pickDay()===today()?" (hôm nay)":" (chọn trong menu)"); }
+setInterval(showDay,30000);
+$("emp").onchange=clear;
+$("date").onchange=()=>{ clear(); showDay(); };
+$("bNow").onclick=()=>{ $("date").value=""; clear(); showDay(); };
+$("bMenu").onclick=()=>$("menu").hidden=false;
+$("bClose").onclick=()=>$("menu").hidden=true;
+$("menu").onclick=e=>{ if(e.target===$("menu")) $("menu").hidden=true; };
+$("bLetter").onclick=()=>run(async()=>{
+  const letter=$("aLetter").value.toUpperCase();
+  if(!/^[A-Z]$/.test(letter)) return say("Nhập đúng 1 chữ cái A–Z.");
+  if(users.some(u=>u.id!==me.id&&u.letter===letter)) return say("Chữ "+letter+" đã có người dùng.");
+  await updateDoc(doc(db,"users",me.id),{letter});
+  me.letter=letter; $("aLetter").value=""; clear(); await loadUsers(); say("Đã đổi chữ quản trị thành "+letter);
+});
 // 2 chữ cái bốc ngẫu nhiên cho mỗi mã
 const rand=()=>AB[crypto.getRandomValues(new Uint32Array(1))[0]%26];
-const now=new Date();
-$("date").value=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 
 $("bSave").onclick=()=>run(async()=>{
-  const u=users.find(x=>x.id===$("emp").value), v=$("date").value;
-  if(!u||!v) return say("Chọn nhân viên và ngày.");
+  const u=users.find(x=>x.id===$("emp").value), v=pickDay();
+  if(!u) return say("Chọn nhân viên.");
   const [y,m,d]=v.split("-"), date=`${d}/${m}/${y}`;
   $("bSave").disabled=true; clear();
   try{
@@ -190,6 +222,7 @@ $("bFind").onclick=()=>run(async()=>{
   const c=s.data();
   const big=document.createElement("div"); big.className="code"; big.textContent=c.date; box.append(big);
   row(box,"Nhân viên: "+c.name); row(box,"Mã: "+c.code); row(box,"Người tạo: "+c.by);
+  row(box,"Tạo lúc: "+(c.at?c.at.toDate().toLocaleString("vi-VN"):"—"));
   if(me.role==="admin") row(box,"Mã nhập sai?","Xóa mã",async()=>{ await deleteDoc(doc(db,"codes",k)); box.replaceChildren(); say("Đã xóa mã."); });
 });
 $("q").onkeydown=e=>{ if(e.key==="Enter") $("bFind").click(); };
