@@ -31,6 +31,11 @@ details{background:var(--card);border:1px solid var(--line);border-radius:10px;p
 summary{font-weight:600}
 #today{margin-top:8px;color:var(--mut)}
 #msg{z-index:2}
+.panel{display:flex;flex-direction:column;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.panel>*{flex-shrink:0}
+#bClose{margin-top:auto}
+input,select{font-size:16px}
+#history .row span{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -61,23 +66,28 @@ summary{font-weight:600}
     <button id="bFind">Tra cứu</button>
     <div id="result"></div>
   </section>
+
+  <section id="history" class="box" hidden>
+    <b>Lịch sử mã</b>
+    <label>Xem theo ngày<input id="hDate" type="date"></label>
+    <div id="hList"></div>
+  </section>
 </div>
 
 <div id="menu" hidden>
   <div class="panel">
-    <button id="bClose">Đóng</button>
       <details><summary>Thời gian</summary>
         <label>Ngày tạo mã (để trống = hôm nay)<input id="date" type="date"></label>
         <button id="bNow">Dùng ngày hôm nay</button>
       </details>
     <div id="adminMenu">
       <details><summary>Đổi mã quản trị</summary>
-        <label>Chữ đại diện mới (1 chữ cái)<input id="aLetter" maxlength="1"></label>
+        <label>Chữ đại diện mới (1–5 chữ cái)<input id="aLetter" maxlength="5" autocapitalize="characters"></label>
         <button id="bLetter">Lưu chữ mới</button>
       </details>
       <details><summary>Tài khoản nhân viên</summary>
         <label>Họ tên<input id="nName"></label>
-        <label>Chữ đại diện (1 chữ cái)<input id="nLetter" maxlength="1"></label>
+        <label>Chữ đại diện (1–5 chữ cái)<input id="nLetter" maxlength="5" autocapitalize="characters"></label>
         <label>Tài khoản (viết liền, không dấu)<input id="nUser" autocapitalize="none"></label>
         <label>Mật khẩu (từ 6 ký tự)<input id="nPass"></label>
         <button id="bNew">Tạo tài khoản</button>
@@ -89,6 +99,7 @@ summary{font-weight:600}
       <button id="bPass">Lưu mật khẩu</button>
     </details>
     <button id="bOut">Đăng xuất</button>
+    <button id="bClose">Đóng</button>
   </div>
 </div>
 <div id="msg" hidden></div>
@@ -97,7 +108,7 @@ summary{font-weight:600}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,onAuthStateChanged,signOut,updatePassword} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,getDocs,collection,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,getDocs,collection,query,where,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 // ===== DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY =====
 const config = {
@@ -135,7 +146,8 @@ async function run(fn){
   }
 }
 function tab(t){
-  document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==t);
+  document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==t&&!(t==="find"&&s.id==="history"));
+  if(t==="find") run(loadHistory);
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
@@ -159,7 +171,7 @@ onAuthStateChanged(auth, u=>run(async()=>{
   me={id:u.uid,...snap.data()};
   $("who").textContent="Xin chào, "+me.name;
   $("adminMenu").hidden=$("empBox").hidden=me.role!=="admin";
-  $("result").replaceChildren();
+  $("result").replaceChildren(); $("hList").replaceChildren(); $("hDate").value="";
   await loadUsers(); clear(); showDay(); tab("make"); $("app").hidden=false; $("bMenu").hidden=false;
 }));
 
@@ -187,7 +199,7 @@ $("bClose").onclick=()=>$("menu").hidden=true;
 $("menu").onclick=e=>{ if(e.target===$("menu")) $("menu").hidden=true; };
 $("bLetter").onclick=()=>run(async()=>{
   const letter=$("aLetter").value.toUpperCase();
-  if(!/^[A-Z]$/.test(letter)) return say("Nhập đúng 1 chữ cái A–Z.");
+  if(!/^[A-Z]{1,5}$/.test(letter)) return say("Nhập 1–5 chữ cái A–Z, không dấu.");
   if(users.some(u=>u.id!==me.id&&u.letter===letter)) return say("Chữ "+letter+" đã có người dùng.");
   await updateDoc(doc(db,"users",me.id),{letter});
   me.letter=letter; $("aLetter").value=""; clear(); await loadUsers(); say("Đã đổi chữ quản trị thành "+letter);
@@ -214,6 +226,25 @@ $("bSave").onclick=()=>run(async()=>{
   } finally { $("bSave").disabled=false; }
 });
 
+async function loadHistory(){
+  const v=$("hDate").value||($("hDate").value=today()), box=$("hList");
+  const [y,m,d]=v.split("-");
+  box.textContent="Đang tải…";
+  const snap=await getDocs(query(collection(db,"codes"),where("date","==",`${d}/${m}/${y}`)));
+  if($("hDate").value!==v) return;
+  box.replaceChildren();
+  const list=snap.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0));
+  if(!list.length) return row(box,"Ngày này chưa có mã nào.");
+  row(box,`Tổng: ${list.length} mã`);
+  list.forEach(c=>row(box,`${c.code}\n${c.name} · tạo lúc ${c.at?c.at.toDate().toLocaleString("vi-VN"):"—"}`,
+    me.role==="admin"?"Xóa":null,()=>removeCode(c.id,c.code)));
+}
+async function removeCode(id,code){
+  if(!confirm("Xóa mã "+code+"?")) return;
+  await deleteDoc(doc(db,"codes",id));
+  $("result").replaceChildren(); say("Đã xóa mã "+code); await loadHistory();
+}
+$("hDate").onchange=()=>run(loadHistory);
 $("bFind").onclick=()=>run(async()=>{
   const k=norm($("q").value), box=$("result"); box.replaceChildren();
   if(!k) return say("Nhập mã cần tra.");
@@ -223,13 +254,13 @@ $("bFind").onclick=()=>run(async()=>{
   const big=document.createElement("div"); big.className="code"; big.textContent=c.date; box.append(big);
   row(box,"Nhân viên: "+c.name); row(box,"Mã: "+c.code); row(box,"Người tạo: "+c.by);
   row(box,"Tạo lúc: "+(c.at?c.at.toDate().toLocaleString("vi-VN"):"—"));
-  if(me.role==="admin") row(box,"Mã nhập sai?","Xóa mã",async()=>{ await deleteDoc(doc(db,"codes",k)); box.replaceChildren(); say("Đã xóa mã."); });
+  if(me.role==="admin") row(box,"Mã nhập sai?","Xóa mã",()=>removeCode(k,c.code));
 });
 $("q").onkeydown=e=>{ if(e.key==="Enter") $("bFind").click(); };
 
 $("bNew").onclick=()=>run(async()=>{
   const name=$("nName").value.trim(), letter=$("nLetter").value.toUpperCase(), username=$("nUser").value.trim().toLowerCase();
-  if(!name||!/^[A-Z]$/.test(letter)||!/^[a-z0-9._]+$/.test(username)) return say("Kiểm tra lại họ tên, chữ đại diện, tài khoản.");
+  if(!name||!/^[A-Z]{1,5}$/.test(letter)||!/^[a-z0-9._]+$/.test(username)) return say("Kiểm tra lại họ tên, chữ đại diện, tài khoản.");
   if(users.some(u=>u.letter===letter)) return say("Chữ "+letter+" đã có người dùng.");
   const r=await createUserWithEmailAndPassword(auth2,email(username),$("nPass").value);
   await setDoc(doc(db,"users",r.user.uid),{name,letter,username,role:"staff",active:true});
