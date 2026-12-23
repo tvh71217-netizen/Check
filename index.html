@@ -36,6 +36,8 @@ summary{font-weight:600}
 #bClose{margin-top:auto}
 input,select{font-size:16px}
 #history .row span{white-space:pre-line}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;min-height:46px}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
 </style>
 </head>
 <body>
@@ -230,7 +232,9 @@ async function loadHistory(){
   const v=$("hDate").value||($("hDate").value=today()), box=$("hList");
   const [y,m,d]=v.split("-");
   box.textContent="Đang tải…";
-  const snap=await getDocs(query(collection(db,"codes"),where("date","==",`${d}/${m}/${y}`)));
+  let snap;
+  try{ snap=await getDocs(query(collection(db,"codes"),where("date","==",`${d}/${m}/${y}`))); }
+  catch(e){ box.textContent=e.code==="permission-denied"?"Chưa tải được: cần Publish Rules mới trong Firebase.":"Chưa tải được, kiểm tra mạng rồi chọn lại ngày."; return; }
   if($("hDate").value!==v) return;
   box.replaceChildren();
   const list=snap.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>(b.at?.seconds||0)-(a.at?.seconds||0));
